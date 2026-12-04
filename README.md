@@ -108,3 +108,36 @@ The output has the `inputs`, `outputs` and `config_values` of the operator, each
 ```
 
 Without at least one `@Input` and one `@Output` it writes nothing, says so and exits 0. Any other problem (class not found, not an operator, a wrongly declared field, an unwritable target) exits 1 with the reason on stderr. The operator is not constructed and runs nothing. The format is the one of the manifest in the Python operator library.
+
+## Corrections
+
+A message with a `correction` member corrects the point at the message's time (the record time of a device message, `time` of an operator message) instead of delivering a new one:
+
+```json
+{"device_id": "...", "service_id": "...", "value": {...} | null, "correction": {"previous": {...}, "source": "..."}}
+{"pipeline_id": "...", "operator_id": "...", "analytics": {...} | null, "time": "<T>", "correction": {"previous": {...}, "source": "..."}}
+```
+
+`previous` and `source` are optional. A `null` value (`analytics` for operator inputs) deletes the point.
+
+A correction never reaches `OperatorInterface.run`. It is passed to `OperatorInterface.correct(Message)`, which does nothing by default, so an operator that does not override it neither changes its state nor writes anything. Corrections are split off before a table or a join is built and can not overwrite its state. `correct` sees only the corrected input.
+
+Inside `correct`:
+
+| Call | Meaning |
+|---|---|
+| `message.isCorrection()`, `isDeletion()` | always true / true if the point is deleted |
+| `message.getCorrectionSource()`, `getCorrectionTime()` | `Optional<String>` |
+| `message.getInputTime()` | `Optional<String>`, see below; also available in `run` |
+| `message.getInput(n).hasPrevious()`, `getPrevious()`, `getPreviousString()`, `getPreviousAsInt()`, `getPrevious(Class)` | the input's value before the correction, same path as the input's value |
+| `message.getFlexInput(n).getValue()`, `getPrevious()`, `getCurrentFilterId()` | the corrected input is the current one |
+| `message.output(name, value)` | as in `run` |
+| `message.outputCorrection()`, `outputCorrection(Map previousAnalytics)` | send the output as a correction of the output point |
+| `message.outputDeletion()`, `outputDeletion(Map previousAnalytics)` | delete the output point (`"analytics": null`) |
+| `message.setOutputTime(String or Instant)` | time of the output point, default is the time of the corrected point |
+
+Output set in `correct` is sent only if it is marked with `outputCorrection` or `outputDeletion`; the `source` of the input is passed on.
+
+### Time of the input
+
+`Message.getInputTime()` returns the time of the point that triggered the call as an ISO 8601 instant in UTC, in `run` and in `correct` alike, so an operator can remember the time of the last value it saw and recognise a correction of exactly that point. For a device topic it is the Kafka record time of the input, for an operator topic the `time` member of the message, for an import topic the record time. In table and join mode it is the time of the input that triggered the run (the latest of the inputs that are new in this message); in a correction it is the time of the corrected input. It is empty if the message carries no time.

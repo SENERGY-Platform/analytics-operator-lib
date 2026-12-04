@@ -68,6 +68,11 @@ public class Helper {
         message.setValue(input.getAnalytics());
         message.setFilterIdFirst(input.getOperatorId());
         message.setFilterIdSecond(input.getPipelineId());
+        message.setCorrection(input.getCorrection());
+        message.setInputTime(input.getTime());
+        if (input.getCorrection() != null) {
+            message.setCorrectionTime(input.getTime());
+        }
         return message;
     }
 
@@ -78,6 +83,8 @@ public class Helper {
         message.setValue(input.getValue());
         message.setFilterIdFirst(input.getDeviceId());
         message.setFilterIdSecond(input.getServiceId());
+        // the time of a device correction is the record time, set by the stream
+        message.setCorrection(input.getCorrection());
         return message;
     }
 

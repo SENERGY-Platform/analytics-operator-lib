@@ -16,6 +16,7 @@
 
 package org.infai.ses.senergy.models;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.infai.ses.senergy.operators.Helper;
 
@@ -38,6 +39,16 @@ public class InputMessageModel {
     private Map<String, Object> value;
     @JsonProperty("topic")
     private String topic;
+    @JsonProperty("correction")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private CorrectionModel correction;
+    @JsonProperty("correctionTime")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String correctionTime;
+
+    @JsonProperty("inputTime")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String inputTime;
 
     private Boolean processed = false;
 
@@ -89,6 +100,43 @@ public class InputMessageModel {
     @JsonProperty("topic")
     public void setTopic(String topic) {
         this.topic = topic;
+    }
+
+    @JsonProperty("correction")
+    public CorrectionModel getCorrection() {
+        return correction;
+    }
+
+    @JsonProperty("correction")
+    public void setCorrection(CorrectionModel correction) {
+        this.correction = correction;
+    }
+
+    /**
+     * The time of the point a correction refers to (ISO 8601, UTC). Only set together with a correction.
+     */
+    @JsonProperty("correctionTime")
+    public String getCorrectionTime() {
+        return correctionTime;
+    }
+
+    @JsonProperty("correctionTime")
+    public void setCorrectionTime(String correctionTime) {
+        this.correctionTime = correctionTime;
+    }
+
+    /**
+     * The time of the point this input carries (ISO 8601, UTC): the record time of a device message,
+     * the "time" of an operator or import message.
+     */
+    @JsonProperty("inputTime")
+    public String getInputTime() {
+        return inputTime;
+    }
+
+    @JsonProperty("inputTime")
+    public void setInputTime(String inputTime) {
+        this.inputTime = inputTime;
     }
 
     @Override

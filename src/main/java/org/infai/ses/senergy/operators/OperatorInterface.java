@@ -18,5 +18,16 @@ package org.infai.ses.senergy.operators;
 
 public interface OperatorInterface {
      void run(Message message);
+
+     /**
+      * Called instead of {@link #run(Message)} for a message that corrects an earlier point
+      * (the envelope carries a "correction" member). A correction never reaches {@code run}.
+      * The default ignores it, so an operator that does not override this keeps its state
+      * untouched and writes nothing.
+      *
+      * @param message the correction, see {@link Message#isCorrection()}
+      */
+     default void correct(Message message) {
+     }
      Message configMessage(Message message);
 }

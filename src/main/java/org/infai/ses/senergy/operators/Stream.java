@@ -41,11 +41,12 @@ import java.util.logging.Logger;
 
 public class Stream {
 
+    private static final Logger log = Logger.getLogger(Stream.class.getName());
+
     private KStream<String, String> outputStream;
     private static final Boolean DEBUG = Boolean.valueOf(Helper.getEnv("DEBUG", "false"));
     private final Boolean resetApp = Boolean.valueOf(Helper.getEnv("RESET_APP", "false"));
     private final Boolean kTableProcessing = Boolean.valueOf(Helper.getEnv("KTABLE_PROCESSING", "true"));
-    private static final Logger log = Logger.getLogger(Stream.class.getName());
     private OperatorInterface operator;
     private Declarations declarations;
     private Message message = new Message();
@@ -54,6 +55,9 @@ public class Stream {
     private final StreamsBuilder builder = new StreamsBuilder();
     private Integer windowTime = Values.WINDOW_TIME;
     private final String originalInputName = Declarations.ORIGINAL_INPUT_IDS;
+    // Corrections are split off the input streams before any table or join is built, so they can
+    // never overwrite the state of a table. They are merged back in after the operator logic.
+    private final List<KStream<String, MessageModel>> correctionStreams = new ArrayList<>();
     private static final String DEFAULT_STREAM_KEY = "A";
     private static final String FILTER_OPERATOR_ID = "OperatorId";
     private static final String FILTER_IMPORT_ID = "ImportId";
@@ -128,7 +132,7 @@ public class Stream {
                 asTable ? toMessageModel(stream.toTable(Materialized.with(Serdes.String(), JSONSerdes.InputMessage())).toStream())
                         : toMessageModel(stream)
         );
-        outputStream(afterOperatorStream);
+        outputStream(withCorrections(afterOperatorStream));
     }
 
     /**
@@ -144,7 +148,7 @@ public class Stream {
             }
         }
         KStream<String, MessageModel> afterOperatorStream = runOperatorLogic(StreamBuilder.joinMultipleStreams(inputStreams, windowTime));
-        outputStream(afterOperatorStream);
+        outputStream(withCorrections(afterOperatorStream));
     }
 
     /**
@@ -162,7 +166,7 @@ public class Stream {
             inputTables.add(inputStream.toTable(Materialized.with(Serdes.String(), JSONSerdes.InputMessage())));
         }
         KStream<String, MessageModel> afterOperatorStream = runOperatorLogic(TableBuilder.joinMultipleStreams(inputTables).toStream());
-        outputStream(afterOperatorStream);
+        outputStream(withCorrections(afterOperatorStream));
     }
 
     /**
@@ -187,7 +191,7 @@ public class Stream {
         }
         assert merged != null;
         KStream<String, MessageModel> afterOperatorStream = runOperatorLogic(toMessageModel(merged));
-        outputStream(afterOperatorStream);
+        outputStream(withCorrections(afterOperatorStream));
     }
 
     /**
@@ -295,6 +299,62 @@ public class Stream {
                 return List.of(KeyValue.pair(outKey, resultMessage));
             }
             return List.of();
+        });
+    }
+
+    /**
+     * Merge the operator results with the results of the correction logic of all inputs parsed so far.
+     */
+    private KStream<String, MessageModel> withCorrections(KStream<String, MessageModel> afterOperatorStream) {
+        KStream<String, MessageModel> result = afterOperatorStream;
+        for (KStream<String, MessageModel> corrections : correctionStreams) {
+            result = result.merge(runCorrectionLogic(corrections));
+        }
+        correctionStreams.clear();
+        return result;
+    }
+
+    /**
+     * Run {@link OperatorInterface#correct(Message)} for correction messages. The operator sees only the
+     * corrected input: the other inputs of a join or table are not part of a correction.
+     * Output is sent only if the operator marked it with {@link Message#outputCorrection()} or
+     * {@link Message#outputDeletion()}. Its time defaults to the time of the corrected point.
+     */
+    private KStream<String, MessageModel> runCorrectionLogic(KStream<String, MessageModel> inputStream) {
+        return inputStream.flatMap((key, value) -> {
+            Message localMessage = new Message();
+            localMessage = operator.configMessage(localMessage);
+            localMessage.setDeclarations(declarations);
+
+            String correctionTime = value.getMessages().values().stream()
+                    .map(InputMessageModel::getCorrectionTime).filter(Objects::nonNull).findFirst().orElse(null);
+            value.getOutputMessage().setTime(correctionTime != null ? correctionTime : TimeProvider.nowUTCToString());
+            localMessage.setMessage(value);
+
+            operator.correct(localMessage);
+
+            AnalyticsMessageModel out = localMessage.getMessage().getOutputMessage();
+            if (out.getCorrection() == null) {
+                if (out.getAnalytics() != null && !out.getAnalytics().isEmpty()) {
+                    log.log(Level.WARNING, "Output set in correct() without outputCorrection() or outputDeletion() is discarded.");
+                }
+                return List.of();
+            }
+            if (out.getAnalytics() != null) {
+                if (out.getAnalytics().isEmpty()) {
+                    log.log(Level.WARNING, "outputCorrection() without any output is discarded. Use outputDeletion() to delete the point.");
+                    return List.of();
+                }
+                setInputID(localMessage);
+                Map<String, Object> previous = out.getCorrection().getPrevious();
+                if (previous != null && out.getAnalytics().containsKey(originalInputName)) {
+                    previous.put(originalInputName, out.getAnalytics().get(originalInputName));
+                }
+            }
+            String outKey = !Values.OPERATOR_ID.equals("debug")
+                    ? Values.OPERATOR_ID
+                    : Values.PIPELINE_ID;
+            return List.of(KeyValue.pair(outKey, localMessage.getMessage()));
         });
     }
 
@@ -426,10 +486,23 @@ public class Stream {
     private <T> KStream<String, InputMessageModel> convertToInputStream(
             Boolean streamLineKey, KStream<String, T> filteredStream, Function<T, InputMessageModel> converter
     ) {
-        return filteredStream.flatMap((key, value) -> {
-            String outKey = Boolean.TRUE.equals(streamLineKey) ? DEFAULT_STREAM_KEY : key;
-            return List.of(KeyValue.pair(outKey, converter.apply(value)));
+        KStream<String, InputMessageModel> converted = filteredStream.process(() -> new ContextualProcessor<String, T, String, InputMessageModel>() {
+            @Override
+            public void process(Record<String, T> record) {
+                String outKey = Boolean.TRUE.equals(streamLineKey) ? DEFAULT_STREAM_KEY : record.key();
+                InputMessageModel model = converter.apply(record.value());
+                if (model.getInputTime() == null) {
+                    // a device message carries no time of its own: the record time is the time of the point
+                    model.setInputTime(Instant.ofEpochMilli(record.timestamp()).toString());
+                }
+                if (model.getCorrection() != null && model.getCorrectionTime() == null) {
+                    model.setCorrectionTime(model.getInputTime());
+                }
+                context().forward(record.withKey(outKey).withValue(model));
+            }
         });
+        correctionStreams.add(toMessageModel(converted.filter((key, value) -> value.getCorrection() != null)));
+        return converted.filter((key, value) -> value.getCorrection() == null);
     }
 
     /**

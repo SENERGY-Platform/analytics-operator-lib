@@ -16,6 +16,7 @@
 
 package org.infai.ses.senergy.models;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.Map;
@@ -28,6 +29,9 @@ public class DeviceMessageModel {
     private String serviceId;
     @JsonProperty("value")
     private Map<String, Object> value;
+    @JsonProperty("correction")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private CorrectionModel correction;
 
     @JsonProperty("device_id")
     public String getDeviceId() {
@@ -57,5 +61,15 @@ public class DeviceMessageModel {
     @JsonProperty("value")
     public void setValue(Map<String, Object> value) {
         this.value = value;
+    }
+
+    @JsonProperty("correction")
+    public CorrectionModel getCorrection() {
+        return correction;
+    }
+
+    @JsonProperty("correction")
+    public void setCorrection(CorrectionModel correction) {
+        this.correction = correction;
     }
 }

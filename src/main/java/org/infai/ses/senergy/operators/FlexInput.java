@@ -78,6 +78,50 @@ public class FlexInput {
         return result;
     }
 
+    /**
+     * Whether the current input of a correction names a previous value.
+     *
+     * @return boolean
+     */
+    public boolean hasPrevious() {
+        for (Input input : this.inputs) {
+            if (input.getCurrent()) {
+                return input.hasPrevious();
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Previous value of the current input as Double. Only set while a correction is processed.
+     *
+     * @throws NoValueException if there is no current input or the correction names no previous value
+     */
+    public Double getPrevious() throws NoValueException {
+        return getCurrentPrevious(Double.class);
+    }
+
+    public String getPreviousString() throws NoValueException {
+        return getCurrentPrevious(String.class);
+    }
+
+    public Integer getPreviousAsInt() throws NoValueException {
+        return getCurrentPrevious(Integer.class);
+    }
+
+    public <T> T getPrevious(Class<T> tClass) throws NoValueException {
+        return getCurrentPrevious(tClass);
+    }
+
+    private <T> T getCurrentPrevious(Class<T> tClass) throws NoValueException {
+        for (Input input : this.inputs) {
+            if (input.getCurrent()) {
+                return input.getPrevious(tClass);
+            }
+        }
+        throw new NoValueException("No current input.");
+    }
+
     public <T> Map<String, T> getFilterIdValueMap(Class<T> tClass) {
         Map<String, T> map = new HashMap<>();
         for (Input input : this.inputs) {

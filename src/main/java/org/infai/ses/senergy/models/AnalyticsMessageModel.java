@@ -16,7 +16,7 @@
 
 package org.infai.ses.senergy.models;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.infai.ses.senergy.utils.TimeProvider;
 
@@ -35,6 +35,10 @@ public class AnalyticsMessageModel {
 
     @JsonProperty("time")
     private String time = TimeProvider.nowUTCToString();
+
+    @JsonProperty("correction")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private CorrectionModel correction;
 
     @JsonProperty("pipeline_id")
     public String getPipelineId() {
@@ -69,6 +73,21 @@ public class AnalyticsMessageModel {
     @JsonProperty("time")
     public void setTime(String time){
         this.time = time;
+    }
+
+    @JsonProperty("time")
+    public String getTime(){
+        return time;
+    }
+
+    @JsonProperty("correction")
+    public CorrectionModel getCorrection() {
+        return correction;
+    }
+
+    @JsonProperty("correction")
+    public void setCorrection(CorrectionModel correction) {
+        this.correction = correction;
     }
 
 

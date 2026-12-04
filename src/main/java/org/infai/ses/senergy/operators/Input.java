@@ -25,6 +25,7 @@ public class Input {
     private String inputTopic = "";
     private String filterId = "";
     private boolean current = Boolean.FALSE;
+    private Object previous;
 
     /**
      * Set the value of the input.
@@ -66,45 +67,104 @@ public class Input {
         if (this.value == null) {
             throw new NoValueException("No input value is set for: " + this.source);
         }
+        return convert(this.value, tClass);
+    }
+
+    /**
+     * Set the value this input had before the current correction.
+     *
+     * @param previous Object, null if the correction carries none for this input
+     */
+    protected void setPrevious(Object previous) {
+        this.previous = previous;
+    }
+
+    /**
+     * Whether the current message is a correction that names the previous value of this input.
+     *
+     * @return boolean
+     */
+    public boolean hasPrevious() {
+        return this.previous != null;
+    }
+
+    /**
+     * Return the previous value of the input as Double. Only set while a correction is processed.
+     *
+     * @return Double
+     * @throws NoValueException if the correction names no previous value for this input
+     */
+    public Double getPrevious() throws NoValueException {
+        return getPrevious(Double.class);
+    }
+
+    /**
+     * Return the previous value of the input as String.
+     *
+     * @return String
+     * @throws NoValueException if the correction names no previous value for this input
+     */
+    public String getPreviousString() throws NoValueException {
+        return getPrevious(String.class);
+    }
+
+    /**
+     * Return the previous value of the input as Integer.
+     *
+     * @return Integer
+     * @throws NoValueException if the correction names no previous value for this input
+     */
+    public Integer getPreviousAsInt() throws NoValueException {
+        return getPrevious(Integer.class);
+    }
+
+    public <T> T getPrevious(Class<T> tClass) throws NoValueException {
+        if (this.previous == null) {
+            throw new NoValueException("No previous value is set for: " + this.source);
+        }
+        return convert(this.previous, tClass);
+    }
+
+    private <T> T convert(Object object, Class<T> tClass) throws NoValueException {
         if (tClass.equals(String.class)) {
-            return tClass.cast(this.value instanceof String ? this.value : String.valueOf(this.value));
+            return tClass.cast(object instanceof String ? object : String.valueOf(object));
         }
         if (tClass.equals(Double.class)) {
-            return tClass.cast(toDouble());
+            return tClass.cast(toDouble(object));
         }
         if (tClass.equals(Integer.class)) {
-            return tClass.cast(toInteger());
+            return tClass.cast(toInteger(object));
         }
-        if (tClass.isInstance(this.value)) {
-            return tClass.cast(this.value);
+        if (tClass.isInstance(object)) {
+            return tClass.cast(object);
         }
         throw new NoValueException("Cannot use type to return value: " + tClass.getName());
     }
 
-    private Double toDouble() throws NoValueException {
-        if (this.value instanceof Double) return (Double) this.value;
-        if (this.value instanceof Integer) return ((Integer) this.value).doubleValue();
-        if (this.value instanceof String) {
+    private Double toDouble(Object object) throws NoValueException {
+        if (object instanceof Double) return (Double) object;
+        if (object instanceof Integer) return ((Integer) object).doubleValue();
+        if (object instanceof String) {
             try {
-                return Double.valueOf((String) this.value);
+                return Double.valueOf((String) object);
             } catch (NumberFormatException e) {
                 throw new NoValueException("Cannot convert type to return value - " + e.getMessage());
             }
         }
-        throw new NoValueException("Cannot convert to Double: " + this.value.getClass().getName());
+        throw new NoValueException("Cannot convert to Double: " + object.getClass().getName());
     }
 
-    private Integer toInteger() throws NoValueException {
-        if (this.value instanceof Integer) return (Integer) this.value;
-        if (this.value instanceof Double) return ((Double) this.value).intValue();
-        if (this.value instanceof String) {
+    private Integer toInteger(Object object) throws NoValueException {
+        if (object instanceof Integer) return (Integer) object;
+        if (object instanceof Double) return ((Double) object).intValue();
+        if (object instanceof String) {
             try {
-                return Double.valueOf((String) this.value).intValue();
+                return Double.valueOf((String) object).intValue();
             } catch (NumberFormatException e) {
                 throw new NoValueException("Cannot convert type to return value - " + e.getMessage());
             }
         }
-        throw new NoValueException("Cannot convert to Integer: " + this.value.getClass().getName());
+        throw new NoValueException("Cannot convert to Integer: " + object.getClass().getName());
     }
 
     /**
