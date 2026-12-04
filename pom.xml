@@ -29,7 +29,7 @@
     <properties>
         <java.version>17</java.version>
 
-        <kafka.version>3.6.1</kafka.version>
+        <kafka.version>3.9.2</kafka.version>
         <rocksdb.version>7.1.2</rocksdb.version>
 
         <slf4j.version>2.0.13</slf4j.version>
