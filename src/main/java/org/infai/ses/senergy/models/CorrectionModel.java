@@ -24,6 +24,10 @@ import java.util.Map;
 /**
  * The "correction" member of a device or operator envelope. Its presence marks the message as a
  * correction of the point at the message's time.
+ * <p>
+ * {@code previous} is the point's value before the correction. It mirrors the envelope: an object with the
+ * single key the envelope keeps its data under, {@code value} on a device message and {@code analytics} on an
+ * operator message, holding the previous data in the form of that member.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class CorrectionModel {

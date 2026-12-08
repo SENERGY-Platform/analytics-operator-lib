@@ -114,11 +114,18 @@ Without at least one `@Input` and one `@Output` it writes nothing, says so and e
 A message with a `correction` member corrects the point at the message's time (the record time of a device message, `time` of an operator message) instead of delivering a new one:
 
 ```json
-{"device_id": "...", "service_id": "...", "value": {...} | null, "correction": {"previous": {...}, "source": "..."}}
-{"pipeline_id": "...", "operator_id": "...", "analytics": {...} | null, "time": "<T>", "correction": {"previous": {...}, "source": "..."}}
+{"device_id": "...", "service_id": "...", "value": {...} | null, "correction": {"previous": {"value": {...}}, "source": "..."}}
+{"pipeline_id": "...", "operator_id": "...", "analytics": {...} | null, "time": "<T>", "correction": {"previous": {"analytics": {...}}, "source": "..."}}
 ```
 
-`previous` and `source` are optional. A `null` value (`analytics` for operator inputs) deletes the point.
+`previous` and `source` are optional. `previous` mirrors the envelope: an object with the single key the envelope keeps its data under, `value` on a device message and `analytics` on an operator message, holding the previous data in the form of that member:
+
+```json
+"value": {"reading": {"value": 12350.0, "unit": "kWh"}},
+"correction": {"previous": {"value": {"reading": {"value": 12345.6, "unit": "kWh"}}}, "source": "meter-extractor/jobs/1"}
+```
+
+A `previous` that is absent, null or lacks that key means that no previous value is known; a `previous` that is the data itself (without the key) is not accepted. A `null` value (`analytics` for operator inputs) deletes the point.
 
 A correction never reaches `OperatorInterface.run`. It is passed to `OperatorInterface.correct(Message)`, which does nothing by default, so an operator that does not override it neither changes its state nor writes anything. Corrections are split off before a table or a join is built and can not overwrite its state. `correct` sees only the corrected input.
 

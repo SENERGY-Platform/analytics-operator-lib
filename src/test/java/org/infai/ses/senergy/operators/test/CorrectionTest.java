@@ -156,10 +156,18 @@ public class CorrectionTest {
         sb.append(value == null ? "null" : "{\"reading\":{\"value\":" + value + "}}");
         sb.append(",\"correction\":{");
         List<String> parts = new ArrayList<>();
-        if (previous != null) parts.add("\"previous\":{\"reading\":{\"value\":" + previous + "}}");
+        if (previous != null) parts.add("\"previous\":{\"value\":{\"reading\":{\"value\":" + previous + "}}}");
         if (source != null) parts.add("\"source\":\"" + source + "\"");
         sb.append(String.join(",", parts)).append("}}");
         return sb.toString();
+    }
+
+    /**
+     * A device correction whose previous is the former form, the value itself.
+     */
+    private static String deviceCorrectionOldPrevious(String id, Double value, Double previous) {
+        return "{\"device_id\":\"" + id + "\",\"service_id\":\"s\",\"value\":{\"reading\":{\"value\":" + value + "}}," +
+                "\"correction\":{\"previous\":{\"reading\":{\"value\":" + previous + "}}}}";
     }
 
     private JsonNode out(int index) throws IOException {
@@ -211,9 +219,11 @@ public class CorrectionTest {
         assertEquals(10.0, result.get("analytics").get("out").asDouble(), 0.0);
         assertEquals("2020-01-01T00:10:00Z", result.get("time").asText());
         assertEquals("meter-extractor/jobs/j1", result.get("correction").get("source").asText());
-        assertEquals(6.0, result.get("correction").get("previous").get("out").asDouble(), 0.0);
+        // previous mirrors the envelope: {"analytics": {...}}
+        assertEquals(1, result.get("correction").get("previous").size());
+        assertEquals(6.0, result.get("correction").get("previous").get("analytics").get("out").asDouble(), 0.0);
         assertEquals("1", result.get("analytics").get("original_input_ids").asText());
-        assertEquals("1", result.get("correction").get("previous").get("original_input_ids").asText());
+        assertEquals("1", result.get("correction").get("previous").get("analytics").get("original_input_ids").asText());
     }
 
     @Test
@@ -267,7 +277,7 @@ public class CorrectionTest {
     public void operatorTopicCorrectionUsesItsTimeAndPrevious() throws IOException {
         RecordingOperator operator = new RecordingOperator();
         String msg = "{\"pipeline_id\":\"debug\",\"operator_id\":\"1\",\"analytics\":{\"sum\":7.0},\"time\":\"2020-01-01T00:05:00Z\"," +
-                "\"correction\":{\"previous\":{\"sum\":4.0},\"source\":\"s\"}}";
+                "\"correction\":{\"previous\":{\"analytics\":{\"sum\":4.0}},\"source\":\"s\"}}";
         try (TopologyTestDriver driver = driverSingle(OPERATOR_CONFIG, operator, false)) {
             input(driver).pipeInput("k", msg, Instant.parse("2020-02-02T00:00:00Z"));
         }
@@ -275,7 +285,73 @@ public class CorrectionTest {
         assertEquals(List.of("value=7.0"), operator.corrected);
         JsonNode result = out(0);
         assertEquals("2020-01-01T00:05:00Z", result.get("time").asText());
-        assertEquals(8.0, result.get("correction").get("previous").get("out").asDouble(), 0.0);
+        assertEquals(8.0, result.get("correction").get("previous").get("analytics").get("out").asDouble(), 0.0);
+    }
+
+    @Test
+    public void operatorTopicCorrectionWithoutAnalyticsInPreviousHasNoPrevious() throws IOException {
+        // the former form, the analytics themselves as previous, and other forms without analytics name none
+        for (String previous : List.of("{\"sum\":4.0}", "{}", "{\"analytics\":null}", "{\"analytics\":4.0}", "{\"value\":{\"sum\":4.0}}", "null")) {
+            processorSupplier.processed.clear();
+            RecordingOperator operator = new RecordingOperator();
+            String msg = "{\"pipeline_id\":\"debug\",\"operator_id\":\"1\",\"analytics\":{\"sum\":7.0},\"time\":\"2020-01-01T00:05:00Z\"," +
+                    "\"correction\":{\"previous\":" + previous + ",\"source\":\"s\"}}";
+            try (TopologyTestDriver driver = driverSingle(OPERATOR_CONFIG, operator, false)) {
+                input(driver).pipeInput("k", msg, Instant.parse("2020-02-02T00:00:00Z"));
+            }
+            assertEquals(previous, List.of("value=7.0"), operator.corrected);
+            assertFalse(previous, out(0).get("correction").has("previous"));
+        }
+    }
+
+    @Test
+    public void deviceCorrectionWithPreviousInFormerFormHasNoPrevious() throws IOException {
+        RecordingOperator operator = new RecordingOperator();
+        try (TopologyTestDriver driver = driverSingle(DEVICE_CONFIG, operator, false)) {
+            input(driver).pipeInput("k", deviceCorrectionOldPrevious("1", 5.0, 3.0));
+        }
+        assertEquals(List.of("value=5.0"), operator.corrected);
+        assertEquals(1, processorSupplier.processed.size());
+        assertFalse(out(0).get("correction").has("previous"));
+    }
+
+    @Test
+    public void devicePreviousWithoutValueKeyOrWithNullValueIsNoPrevious() {
+        ConfigProvider.setConfig(new Config(DEVICE_CONFIG));
+        for (String previous : List.of("{}", "{\"value\":null}", "{\"value\":3.0}", "null")) {
+            Message message = new Message();
+            message.addInput("value");
+            message.addFlexInput("value");
+            String json = "{\"device_id\":\"1\",\"service_id\":\"s\",\"value\":{\"reading\":{\"value\":5.0}},\"correction\":{\"previous\":" + previous + "}}";
+            MessageModel messageModel = new MessageModel();
+            messageModel.putMessage(INPUT_TOPIC, Helper.deviceToInputMessageModel(JSONHelperParse(json), INPUT_TOPIC));
+            message.setMessage(messageModel);
+            assertEquals(previous, 5.0, uncheckedValue(message), 0.0);
+            assertFalse(previous, message.getInput("value").hasPrevious());
+            assertFalse(previous, message.getFlexInput("value").hasPrevious());
+        }
+    }
+
+    @Test
+    public void devicePreviousIsReadAtTheInputPathForWholeValueInput() throws NoValueException {
+        String config = "{\"inputTopics\":[{\"Name\":\"input-topic\",\"FilterType\":\"DeviceId\"," +
+                "\"FilterValue\":\"1\",\"Mappings\":[{\"Dest\":\"value\",\"Source\":\"value\"}]}]}";
+        ConfigProvider.setConfig(new Config(config));
+        Message message = new Message();
+        message.addInput("value");
+        MessageModel messageModel = new MessageModel();
+        messageModel.putMessage(INPUT_TOPIC, Helper.deviceToInputMessageModel(JSONHelperParse(deviceCorrection("1", 5.0, 3.0, null)), INPUT_TOPIC));
+        message.setMessage(messageModel);
+        assertTrue(message.getInput("value").hasPrevious());
+        assertEquals(Map.of("reading", Map.of("value", 3.0)), message.getInput("value").getPrevious(Map.class));
+    }
+
+    private static double uncheckedValue(Message message) {
+        try {
+            return message.getInput("value").getValue();
+        } catch (NoValueException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

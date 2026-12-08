@@ -220,8 +220,20 @@ public class Message {
     public void outputCorrection(Map<String, Object> previousAnalytics) {
         requireCorrection();
         this.messageModel.getOutputMessage().setCorrection(new CorrectionModel(
-                previousAnalytics == null ? null : new HashMap<>(previousAnalytics),
+                previousOf(previousAnalytics),
                 getCorrectionSource().orElse(null)));
+    }
+
+    /**
+     * The previous member of an output correction: it mirrors the envelope, {"analytics": previousAnalytics}.
+     */
+    private static Map<String, Object> previousOf(Map<String, Object> previousAnalytics) {
+        if (previousAnalytics == null) {
+            return null;
+        }
+        Map<String, Object> previous = new HashMap<>();
+        previous.put("analytics", new HashMap<>(previousAnalytics));
+        return previous;
     }
 
     /**
@@ -245,7 +257,7 @@ public class Message {
         AnalyticsMessageModel out = this.messageModel.getOutputMessage();
         out.setAnalytics(null);
         out.setCorrection(new CorrectionModel(
-                previousAnalytics == null ? null : new HashMap<>(previousAnalytics),
+                previousOf(previousAnalytics),
                 getCorrectionSource().orElse(null)));
     }
 
@@ -352,12 +364,23 @@ public class Message {
 
     /**
      * Reads the previous value of a correction at the already trimmed path of an input.
+     * <p>
+     * {@code correction.previous} mirrors the envelope: an object with the single key the envelope keeps its
+     * data under, {@code value} on a device topic and {@code analytics} on an operator topic, holding the previous
+     * data in the form of that member. The trimmed path is applied to that inner value. Without the key (absent,
+     * null, not an object, or the former form where previous is the data itself) no previous is known.
      */
+    @SuppressWarnings("unchecked")
     private Object parsePrevious(InputMessageModel msg, List<String> trimmedTree) {
         if (msg == null || msg.getCorrection() == null || msg.getCorrection().getPrevious() == null) {
             return null;
         }
-        return this.parse(msg.getCorrection().getPrevious(), trimmedTree);
+        String root = msg.getFilterType() == InputMessageModel.FilterType.OPERATOR_ID ? "analytics" : "value";
+        Object inner = msg.getCorrection().getPrevious().get(root);
+        if (!(inner instanceof Map<?, ?>)) {
+            return null;
+        }
+        return this.parse((Map<String, Object>) inner, trimmedTree);
     }
 
     @SuppressWarnings("unchecked")

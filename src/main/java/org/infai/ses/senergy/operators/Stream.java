@@ -347,8 +347,10 @@ public class Stream {
                 }
                 setInputID(localMessage);
                 Map<String, Object> previous = out.getCorrection().getPrevious();
-                if (previous != null && out.getAnalytics().containsKey(originalInputName)) {
-                    previous.put(originalInputName, out.getAnalytics().get(originalInputName));
+                if (previous != null && previous.get("analytics") instanceof Map<?, ?> && out.getAnalytics().containsKey(originalInputName)) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> previousAnalytics = (Map<String, Object>) previous.get("analytics");
+                    previousAnalytics.put(originalInputName, out.getAnalytics().get(originalInputName));
                 }
             }
             String outKey = !Values.OPERATOR_ID.equals("debug")
